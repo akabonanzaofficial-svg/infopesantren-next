@@ -12,8 +12,27 @@ export default function ArticleBody({ html, className }) {
     imgs.forEach((img) => {
       img.setAttribute('referrerpolicy', 'no-referrer');
       img.setAttribute('loading', 'lazy');
+      img.setAttribute('decoding', 'async');
+
+      if (img.src.startsWith('http://')) {
+        img.src = img.src.replace('http://', 'https://');
+      }
+
+      // Jika gambar sudah terlanjur gagal dimuat sebelum atribut terpasang, coba ulang
+      if (img.complete && img.naturalWidth === 0) {
+        const currentSrc = img.getAttribute('src');
+        if (currentSrc) {
+          img.setAttribute('src', '');
+          setTimeout(() => {
+            img.setAttribute('src', currentSrc);
+          }, 50);
+        }
+      }
+
       img.onerror = () => {
-        if (img.src !== FALLBACK_IMG) img.src = FALLBACK_IMG;
+        if (img.getAttribute('src') !== FALLBACK_IMG) {
+          img.setAttribute('src', FALLBACK_IMG);
+        }
       };
     });
   }, [html]);
