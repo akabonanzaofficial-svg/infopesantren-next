@@ -1,8 +1,9 @@
 import Link from 'next/link';
-import { formatTanggal, FALLBACK_IMG } from '@/lib/api';
+import { Clock } from 'lucide-react';
+import { formatTanggal } from '@/lib/api';
+import SafeImage from './SafeImage';
 
 export default function BeritaCard({ item, section = 'berita', variant = 'default' }) {
-  const img = item.image_url || FALLBACK_IMG;
   const href = '/' + section + '/' + item.slug;
 
   if (variant === 'compact') {
@@ -12,8 +13,8 @@ export default function BeritaCard({ item, section = 'berita', variant = 'defaul
         className="group flex gap-3 p-3 rounded-lg bg-white hover:bg-brand-50 transition-colors border-b border-gray-100 last:border-0"
       >
         <div className="w-20 h-20 flex-shrink-0 rounded-lg overflow-hidden bg-gray-200">
-          <img
-            src={img}
+          <SafeImage
+            src={item.image_url}
             alt={item.title}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
             loading="lazy"
@@ -43,8 +44,8 @@ export default function BeritaCard({ item, section = 'berita', variant = 'defaul
       className="group bg-white rounded-xl overflow-hidden border border-gray-100 hover:border-brand-200 hover:shadow-lg transition-all duration-300 block"
     >
       <div className="relative h-48 overflow-hidden bg-gray-200">
-        <img
-          src={img}
+        <SafeImage
+          src={item.image_url}
           alt={item.image_alt || item.title}
           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
           loading="lazy"
@@ -63,7 +64,9 @@ export default function BeritaCard({ item, section = 'berita', variant = 'defaul
           {subtitle}
         </p>
         <div className="flex items-center justify-between mt-4 pt-3 border-t border-gray-100">
-          <span className="text-xs text-gray-400">{formatTanggal(item.published_at)}</span>
+          <span className="text-xs text-gray-400 flex items-center gap-1">
+            <Clock className="w-3 h-3" /> {formatTanggal(item.published_at)}
+          </span>
           <span className="text-xs font-semibold text-brand-700 opacity-0 group-hover:opacity-100 transition-opacity">
             Baca →
           </span>
