@@ -18,6 +18,11 @@ export const metadata = {
   },
   description:
     'Portal Berita dan Informasi Pesantren Indonesia. Sajian lengkap berita terkini, khazanah Islam, profil ulama, agenda, dan program pesantren.',
+  icons: {
+    icon: '/favicon.png',
+    shortcut: '/favicon.png',
+    apple: '/favicon.png',
+  },
   robots: {
     index: true,
     follow: true,
