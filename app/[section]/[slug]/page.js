@@ -7,6 +7,8 @@ import Footer from '@/components/Footer';
 import AdBanner from '@/components/AdBanner';
 import BeritaCard from '@/components/BeritaCard';
 import ShareButtons from '@/components/ShareButtons';
+import SafeImage from '@/components/SafeImage';
+import ArticleBody from '@/components/ArticleBody';
 
 export const revalidate = 60;
 
@@ -29,13 +31,15 @@ export async function generateMetadata({ params }) {
         type: 'article',
         publishedTime: item.published_at,
         modifiedTime: item.published_at,
-        images: item.image_url ? [{ url: item.image_url, alt: item.image_alt || item.title }] : [],
+        images: item.image_url
+          ? [{ url: item.image_url, alt: item.image_alt || item.title }]
+          : [{ url: FALLBACK_IMG, alt: item.title }],
       },
       twitter: {
         card: 'summary_large_image',
         title: item.title,
         description: desc,
-        images: item.image_url ? [item.image_url] : [],
+        images: item.image_url ? [item.image_url] : [FALLBACK_IMG],
       },
     };
   } catch {
@@ -101,9 +105,13 @@ export default async function ArticlePage({ params }) {
       <main className="flex-1">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <nav className="text-sm text-gray-500 mb-4">
-            <Link href="/" className="hover:text-brand-700">Beranda</Link>
+            <Link href="/" className="hover:text-brand-700">
+              Beranda
+            </Link>
             <span className="mx-2">/</span>
-            <Link href={'/' + section} className="hover:text-brand-700">{config.title}</Link>
+            <Link href={'/' + section} className="hover:text-brand-700">
+              {config.title}
+            </Link>
             <span className="mx-2">/</span>
             <span className="text-gray-400">{item.title}</span>
           </nav>
@@ -122,13 +130,15 @@ export default async function ArticlePage({ params }) {
                 <span className="font-semibold text-gray-700">
                   {item.author || 'Redaksi InfoPesantren'}
                 </span>
-                <span>{formatTanggal(item.published_at, { hour: '2-digit', minute: '2-digit' })}</span>
+                <span>
+                  {formatTanggal(item.published_at, { hour: '2-digit', minute: '2-digit' })}
+                </span>
               </div>
 
               {item.image_url && (
                 <div className="mb-8">
                   <div className="rounded-xl overflow-hidden bg-gray-200 shadow">
-                    <img
+                    <SafeImage
                       src={item.image_url}
                       alt={item.image_alt || item.title}
                       className="w-full h-auto object-cover"
@@ -140,56 +150,114 @@ export default async function ArticlePage({ params }) {
                 </div>
               )}
 
-              {section === 'pesantren' && (item.alamat || item.tahun_berdiri || item.pendiri || item.pimpinan || item.jumlah_santri || item.program_unggulan || item.website_url || item.telepon || item.medsos_url) && (
-                <div className="bg-brand-50 border border-brand-100 rounded-xl p-5 mb-8">
-                  <h3 className="font-bold text-brand-800 text-lg mb-4">Informasi Pesantren</h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                    {item.alamat && (
-                      <div><span className="block text-xs text-gray-500 uppercase">Alamat</span><span className="font-medium text-gray-900">{item.alamat}</span></div>
-                    )}
-                    {item.tahun_berdiri && (
-                      <div><span className="block text-xs text-gray-500 uppercase">Tahun Berdiri</span><span className="font-medium text-gray-900">{item.tahun_berdiri}</span></div>
-                    )}
-                    {item.pendiri && (
-                      <div><span className="block text-xs text-gray-500 uppercase">Pendiri</span><span className="font-medium text-gray-900">{item.pendiri}</span></div>
-                    )}
-                    {item.pimpinan && (
-                      <div><span className="block text-xs text-gray-500 uppercase">Pimpinan</span><span className="font-medium text-gray-900">{item.pimpinan}</span></div>
-                    )}
-                    {item.jumlah_santri && (
-                      <div><span className="block text-xs text-gray-500 uppercase">Jumlah Santri</span><span className="font-medium text-gray-900">{item.jumlah_santri}</span></div>
-                    )}
-                    {item.program_unggulan && (
-                      <div><span className="block text-xs text-gray-500 uppercase">Program Unggulan</span><span className="font-medium text-gray-900">{item.program_unggulan}</span></div>
-                    )}
-                  </div>
-                  {(item.website_url || item.telepon || item.medsos_url) && (
-                    <div className="flex flex-wrap gap-3 mt-5 pt-4 border-t border-brand-200">
-                      {item.website_url && (
-                        <a href={item.website_url} target="_blank" rel="noopener noreferrer" className="px-4 py-2 bg-white border rounded-lg text-sm font-medium hover:border-brand-500">
-                          Website
-                        </a>
+              {section === 'pesantren' &&
+                (item.alamat ||
+                  item.tahun_berdiri ||
+                  item.pendiri ||
+                  item.pimpinan ||
+                  item.jumlah_santri ||
+                  item.program_unggulan ||
+                  item.website_url ||
+                  item.telepon ||
+                  item.medsos_url) && (
+                  <div className="bg-brand-50 border border-brand-100 rounded-xl p-5 mb-8">
+                    <h3 className="font-bold text-brand-800 text-lg mb-4">
+                      Informasi Pesantren
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                      {item.alamat && (
+                        <div>
+                          <span className="block text-xs text-gray-500 uppercase">Alamat</span>
+                          <span className="font-medium text-gray-900">{item.alamat}</span>
+                        </div>
                       )}
-                      {item.telepon && (
-                        <a href={item.telepon.startsWith('0') ? 'https://wa.me/62' + item.telepon.slice(1) : 'tel:' + item.telepon} target="_blank" rel="noopener noreferrer" className="px-4 py-2 bg-white border rounded-lg text-sm font-medium hover:border-green-500">
-                          Hubungi
-                        </a>
+                      {item.tahun_berdiri && (
+                        <div>
+                          <span className="block text-xs text-gray-500 uppercase">
+                            Tahun Berdiri
+                          </span>
+                          <span className="font-medium text-gray-900">{item.tahun_berdiri}</span>
+                        </div>
                       )}
-                      {item.medsos_url && (
-                        <a href={item.medsos_url} target="_blank" rel="noopener noreferrer" className="px-4 py-2 bg-white border rounded-lg text-sm font-medium hover:border-pink-500">
-                          Media Sosial
-                        </a>
+                      {item.pendiri && (
+                        <div>
+                          <span className="block text-xs text-gray-500 uppercase">Pendiri</span>
+                          <span className="font-medium text-gray-900">{item.pendiri}</span>
+                        </div>
+                      )}
+                      {item.pimpinan && (
+                        <div>
+                          <span className="block text-xs text-gray-500 uppercase">Pimpinan</span>
+                          <span className="font-medium text-gray-900">{item.pimpinan}</span>
+                        </div>
+                      )}
+                      {item.jumlah_santri && (
+                        <div>
+                          <span className="block text-xs text-gray-500 uppercase">
+                            Jumlah Santri
+                          </span>
+                          <span className="font-medium text-gray-900">
+                            {item.jumlah_santri}
+                          </span>
+                        </div>
+                      )}
+                      {item.program_unggulan && (
+                        <div>
+                          <span className="block text-xs text-gray-500 uppercase">
+                            Program Unggulan
+                          </span>
+                          <span className="font-medium text-gray-900">
+                            {item.program_unggulan}
+                          </span>
+                        </div>
                       )}
                     </div>
-                  )}
-                </div>
-              )}
+                    {(item.website_url || item.telepon || item.medsos_url) && (
+                      <div className="flex flex-wrap gap-3 mt-5 pt-4 border-t border-brand-200">
+                        {item.website_url && (
+                          <a
+                            href={item.website_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-4 py-2 bg-white border rounded-lg text-sm font-medium hover:border-brand-500"
+                          >
+                            Website
+                          </a>
+                        )}
+                        {item.telepon && (
+                          <a
+                            href={
+                              item.telepon.startsWith('0')
+                                ? 'https://wa.me/62' + item.telepon.slice(1)
+                                : 'tel:' + item.telepon
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-4 py-2 bg-white border rounded-lg text-sm font-medium hover:border-green-500"
+                          >
+                            Hubungi
+                          </a>
+                        )}
+                        {item.medsos_url && (
+                          <a
+                            href={item.medsos_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-4 py-2 bg-white border rounded-lg text-sm font-medium hover:border-pink-500"
+                          >
+                            Media Sosial
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
               <AdBanner position="in-article" ads={ads} className="mb-6 rounded-lg overflow-hidden" />
 
-              <div
+              <ArticleBody
                 className="article-body text-gray-700 text-lg leading-relaxed space-y-4 mb-8"
-                dangerouslySetInnerHTML={{ __html: finalHTML }}
+                html={finalHTML}
               />
 
               <AdBanner position="footer-rect" ads={ads} className="mb-6 rounded-lg overflow-hidden" />
