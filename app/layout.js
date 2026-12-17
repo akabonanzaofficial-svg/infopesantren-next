@@ -1,4 +1,5 @@
 import './globals.css';
+import Script from 'next/script';
 import { Inter, Merriweather } from 'next/font/google';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter', display: 'swap' });
@@ -33,7 +34,16 @@ export const metadata = {
 export default function RootLayout({ children }) {
   return (
     <html lang="id" className={inter.variable + ' ' + merriweather.variable}>
-      <body className="font-sans">{children}</body>
+      <body className="font-sans">
+        {children}
+
+        <Script
+          id="cf-web-analytics"
+          strategy="afterInteractive"
+          src="https://static.cloudflareinsights.com/beacon.min.js"
+          data-cf-beacon='{"token": "ec5d2b23bb20419798c6d779faf70dd3"}'
+        />
+      </body>
     </html>
   );
 }
