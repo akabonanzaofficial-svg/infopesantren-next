@@ -25,7 +25,7 @@ export default function Footer({ ads = [] }) {
               <li><Link href="/" className="text-gray-400 hover:text-gold-400">Beranda</Link></li>
               <li><Link href="/berita" className="text-gray-400 hover:text-gold-400">Berita</Link></li>
               <li><Link href="/pesantren" className="text-gray-400 hover:text-gold-400">Pesantren</Link></li>
-              <li><Link href="/tentang.html" className="text-gray-400 hover:text-gold-400">Tentang Kami</Link></li>
+              <li><Link href="/tentang" className="text-gray-400 hover:text-gold-400">Tentang Kami</Link></li>
             </ul>
           </div>
           <div>
