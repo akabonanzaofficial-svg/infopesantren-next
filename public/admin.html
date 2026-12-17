@@ -1143,5 +1143,63 @@
       const root = ReactDOM.createRoot(document.getElementById('root'));
       root.render(React.createElement(App));
     </script>
+        <script id="img-fix-script">
+    (function(){
+      var API_BASE = 'https://infopesantren-api.akabonanza-official.workers.dev';
+      var FALLBACK = 'https://images.pexels.com/photos/7222432/pexels-photo-7222432.jpeg?auto=compress&w=800';
+
+      function normalize(u){ if(!u) return ''; u=String(u).trim(); return /^http:\/\//i.test(u) ? 'https://'+u.slice(7) : u; }
+      function isInternal(u){ return u.indexOf('https://media.infopesantren.online/')===0 || u.indexOf('https://infopesantren.online/')===0; }
+      function buildDuckDuckGo(u){ return 'https://external-content.duckduckgo.com/iu/?u=' + encodeURIComponent(u); }
+      function buildConsumet(u){ return 'https://api.consumet.org/manga/mangapill/proxy?url=' + encodeURIComponent(u); }
+      function buildProxy(u){ return API_BASE + '/api/img-proxy?url=' + encodeURIComponent(u); }
+
+      function buildCandidates(src){
+        var norm = normalize(src);
+        if(!norm) return [FALLBACK];
+        var arr = [norm];
+        if(!isInternal(norm)){
+          arr.push(buildDuckDuckGo(norm));
+          arr.push(buildConsumet(norm));
+          arr.push(buildProxy(norm));
+        }
+        arr.push(FALLBACK);
+        return arr;
+      }
+
+      function fixImg(img){
+        if(!img || img.tagName !== 'IMG') return;
+        var raw = img.getAttribute('src') || '';
+        if(!raw) return;
+        if(img.dataset && img.dataset.cascadeBound === '1') return;
+        img.dataset.cascadeBound = '1';
+
+        var candidates = buildCandidates(raw);
+        var idx = 0;
+        img.setAttribute('src', candidates[0]);
+        img.setAttribute('loading','lazy');
+        img.onerror = function(){
+          idx++;
+          if(idx < candidates.length) img.setAttribute('src', candidates[idx]);
+        };
+      }
+
+      function scan(root){
+        if(!root) return;
+        if(root.tagName === 'IMG') fixImg(root);
+        var imgs = root.querySelectorAll ? root.querySelectorAll('img') : [];
+        for(var i=0;i<imgs.length;i++) fixImg(imgs[i]);
+      }
+
+      scan(document);
+      var mo = new MutationObserver(function(muts){
+        muts.forEach(function(m){
+          if(m.type === 'childList'){ m.addedNodes.forEach(function(n){ scan(n); }); }
+          else if(m.type === 'attributes' && m.target && m.target.tagName === 'IMG'){ fixImg(m.target); }
+        });
+      });
+      mo.observe(document.documentElement, {childList:true, subtree:true, attributes:true, attributeFilter:['src']});
+    })();
+    </script>
   </body>
 </html>
