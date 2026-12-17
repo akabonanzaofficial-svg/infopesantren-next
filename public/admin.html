@@ -1,0 +1,1147 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Admin — InfoPesantren.online</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%23059669'/><path d='M50 30 L50 70 M30 30 Q40 30 45 35 L45 65 Q40 60 30 60 Z M70 30 Q60 30 55 35 L55 65 Q60 60 70 60 Z' fill='none' stroke='%23fbbf24' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/><path d='M75 20 A10 10 0 1 0 75 40 A8 8 0 1 1 75 20 Z' fill='%23fbbf24'/></svg>" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = { theme: { extend: { colors: { brand: { 50: '#ecfdf5', 500: '#10b981', 600: '#059669', 700: '#047857' }, gold: { 50: '#fffbeb', 500: '#f59e0b', 600: '#d97706' } } } } }
+    </script>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet" />
+    <script src="https://cdn.quilljs.com/1.3.7/quill.min.js"></script>
+
+    <style> 
+      body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; } 
+      .ql-editor { min-height: 250px; font-family: 'Merriweather', serif; font-size: 16px; }
+      .ql-container { border-bottom-left-radius: 0.5rem; border-bottom-right-radius: 0.5rem; }
+      .ql-toolbar { border-top-left-radius: 0.5rem; border-top-right-radius: 0.5rem; background: #f9fafb; }
+      html, body { overflow-x: hidden; width: 100%; max-width: 100vw; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script>
+      const { useState, useEffect, useRef, useMemo } = React;
+      const API_URL = 'https://infopesantren-api.akabonanza-official.workers.dev';
+
+      // --- CACHE MANAGER ---
+      const CACHE_KEY = 'infopesantren_cms_data';
+      const CACHE_TIME_KEY = 'infopesantren_cms_time';
+      const CACHE_DURATION = 5 * 60 * 1000; // 5 Menit
+
+      const getCache = () => {
+        const time = localStorage.getItem(CACHE_TIME_KEY);
+        if (!time || Date.now() - parseInt(time) > CACHE_DURATION) return null;
+        const data = localStorage.getItem(CACHE_KEY);
+        return data ? JSON.parse(data) : null;
+      };
+      const setCache = (data) => {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(data));
+        localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
+      };
+      const clearCache = () => {
+        localStorage.removeItem(CACHE_KEY);
+        localStorage.removeItem(CACHE_TIME_KEY);
+      };
+      // ---------------------
+
+      const SECTIONS = [
+        { id: 'berita', label: 'Berita', icon: 'newspaper' },
+        { id: 'program', label: 'Program', icon: 'graduation-cap' },
+        { id: 'khazanah', label: 'Khazanah', icon: 'book-marked' },
+        { id: 'tokoh', label: 'Tokoh', icon: 'user-round' },
+        { id: 'pesantren', label: 'Pesantren', icon: 'building-2' },
+        { id: 'agenda', label: 'Agenda', icon: 'calendar-days' }
+      ];
+
+      const AD_POSITIONS = [
+        { id: 'header', label: 'Header (Billboard)', size: '970x250 px atau 728x90 px' },
+        { id: 'hero', label: 'Hero (Leaderboard)', size: '970x250 px atau 728x90 px' },
+        { id: 'feed-1', label: 'Feed 1 (In-Feed)', size: '300x250 px atau responsif' },
+        { id: 'feed-2', label: 'Feed 2 (In-Feed)', size: '300x250 px atau responsif' },
+        { id: 'sidebar', label: 'Sidebar (Banner Besar)', size: '300x600 px' },
+        { id: 'sidebar-grid', label: 'Sidebar Grid (Multipleks)', size: '300x250 px (Grid 2x2)' },
+        { id: 'in-article', label: 'In-Article (Kotak)', size: '336x280 px' },
+        { id: 'video-in-article', label: 'Video In-Article (16:9)', size: '1280x720 px atau 16:9' },
+        { id: 'video-sidebar', label: 'Video Sidebar (Vertikal)', size: '300x500 px atau 9:16' },
+        { id: 'footer-rect', label: 'Footer Rect (Leaderboard)', size: '970x250 px atau 728x90 px' },
+        { id: 'footer-grid', label: 'Footer Grid (Sponsor)', size: '300x250 px (Grid 4 Kotak)' },
+        { id: 'mobile-sticky', label: 'Mobile Sticky (HP)', size: '320x50 px atau 320x100 px' }
+      ];
+
+      // PERBAIKAN 1: Ikon tidak lagi memicu scan seluruh halaman setiap saat
+      function Icon({ name, className = 'w-5 h-5' }) {
+        return React.createElement('i', { 'data-lucide': name, className });
+      }
+
+      const formatForInput = (dateObj) => {
+        const d = new Date(dateObj);
+        if (isNaN(d.getTime())) return ''; 
+        const pad = (num) => String(num).padStart(2, '0');
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      };
+
+            const compressImage = (file) => new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.readAsDataURL(file);
+        reader.onload = (event) => {
+          const img = new Image();
+          img.src = event.target.result;
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            let width = img.width;
+            let height = img.height;
+            
+            // Batasi lebar maksimal 1200px agar tidak terlalu besar
+            if (width > 1200) { 
+              height *= 1200 / width; 
+              width = 1200; 
+            }
+            
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            
+            // BERI LATAR BELAKANG PUTIH (Penting untuk gambar PNG transparan agar tidak jadi hitam)
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fillRect(0, 0, width, height);
+            
+            ctx.drawImage(img, 0, 0, width, height);
+            
+            // KONVERSI KE WEBP DENGAN KUALITAS 80%
+            canvas.toBlob((blob) => {
+              if (blob) {
+                resolve(blob);
+              } else {
+                // Fallback ke JPEG jika browser sangat jadul dan tidak mendukung WebP
+                canvas.toBlob((fallbackBlob) => resolve(fallbackBlob), 'image/jpeg', 0.8);
+              }
+            }, 'image/webp', 0.8); 
+          };
+        };
+      });
+      
+      const uploadImage = async (file, auth) => {
+        if (file.size > 2 * 1024 * 1024) throw new Error('Ukuran gambar melebihi 2MB.');
+        const compressedBlob = await compressImage(file);
+        const reader = new FileReader();
+        return new Promise((resolve, reject) => {
+          reader.onload = async (e) => {
+            const base64 = e.target.result.split(',')[1];
+            const filename = `img-${Date.now()}.webp`;
+            try {
+              const res = await fetch(`${API_URL}/api/upload`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + btoa(`${auth.username}:${auth.password}`) },
+                body: JSON.stringify({ filename, base64 })
+              });
+              const json = await res.json();
+              if (json.success) resolve(json.url);
+              else reject(new Error(json.error));
+            } catch (err) { reject(err); }
+          };
+          reader.readAsDataURL(compressedBlob);
+        });
+      };
+
+      function Login({ onLogin }) {
+        const [username, setUsername] = useState('');
+        const [password, setPassword] = useState('');
+        const [showPassword, setShowPassword] = useState(false);
+        const [errorMsg, setErrorMsg] = useState('');
+        const [isChecking, setIsChecking] = useState(false);
+
+        const handleSubmit = async (e) => {
+          e.preventDefault();
+          if (!username || !password) return;
+          setIsChecking(true);
+          setErrorMsg('');
+          const cleanUser = username.trim();
+          const cleanPass = password.trim();
+
+          try {
+            const res = await fetch(`${API_URL}/api/stats?days=1`, {
+              headers: { 'Authorization': 'Basic ' + btoa(`${cleanUser}:${cleanPass}`) }
+            });
+            if (res.status === 401) {
+              setErrorMsg('Username atau password salah. Silakan coba lagi.');
+            } else if (res.ok) {
+              onLogin({ username: cleanUser, password: cleanPass });
+            } else {
+              setErrorMsg('Terjadi kesalahan pada server. Coba lagi nanti.');
+            }
+          } catch (err) {
+            setErrorMsg('Gagal terhubung ke server. Periksa koneksi internet Anda.');
+          } finally {
+            setIsChecking(false);
+          }
+        };
+
+        return React.createElement('div', { className: 'min-h-screen flex items-center justify-center bg-gray-100 p-4' },
+          React.createElement('div', { className: 'bg-white p-8 rounded-2xl shadow-xl w-full max-w-md border-t-4 border-brand-600' },
+            React.createElement('div', { className: 'text-center mb-8' },
+              React.createElement('h1', { className: 'text-2xl font-extrabold text-gray-900' }, 'Admin Panel'),
+              React.createElement('p', { className: 'text-gray-500 text-sm mt-1' }, 'InfoPesantren.online')
+            ),
+            errorMsg && React.createElement('div', { className: 'bg-red-50 text-red-600 p-3 rounded-lg mb-4 text-sm font-medium border border-red-200 text-center' }, errorMsg),
+            React.createElement('form', { onSubmit: handleSubmit, className: 'space-y-4' },
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-medium text-gray-700 mb-1' }, 'Username'),
+                React.createElement('input', { type: 'text', required: true, value: username, onChange: (e) => setUsername(e.target.value), className: 'w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500 outline-none', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: 'false' })
+              ),
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-medium text-gray-700 mb-1' }, 'Password'),
+                React.createElement('div', { className: 'relative' },
+                  React.createElement('input', { type: showPassword ? 'text' : 'password', required: true, value: password, onChange: (e) => setPassword(e.target.value), className: 'w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-brand-500 outline-none pr-10', autoCapitalize: 'none', autoCorrect: 'off', spellCheck: 'false' }),
+                  React.createElement('button', { type: 'button', onClick: () => setShowPassword(!showPassword), className: 'absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600' }, React.createElement(Icon, { name: showPassword ? 'eye-off' : 'eye' }))
+                )
+              ),
+              React.createElement('button', { type: 'submit', disabled: isChecking, className: 'w-full bg-brand-600 hover:bg-brand-700 text-white font-bold py-2.5 rounded-lg mt-2 disabled:opacity-50 transition-colors flex justify-center items-center' }, isChecking ? 'Memeriksa...' : 'Masuk')
+            )
+          )
+        );
+      }
+
+      function ArticleForm({ auth, initialData, onCancel, onSave }) {
+        const isEdit = !!initialData;
+        const [formData, setFormData] = useState({ 
+          id: initialData?.id || '', 
+          section: initialData?.section || 'berita',
+          title: initialData?.title || initialData?.name || '', 
+          slug: initialData?.slug || '', 
+          category: initialData?.category || 'Umum', 
+          author: initialData?.author || initialData?.author_name || 'Admin', 
+          summary: initialData?.summary || initialData?.description || initialData?.bio || '', 
+          image_url: initialData?.image_url || '',
+          image_alt: initialData?.image_alt || '',
+          featured: initialData?.featured || false, 
+          status: initialData?.status || 'published',
+          published_at: formatForInput(initialData?.published_at || initialData?.submitted_at || new Date()),
+          views: initialData?.views || 0,
+          
+          alamat: initialData?.alamat || '',
+          tahun_berdiri: initialData?.tahun_berdiri || '',
+          pendiri: initialData?.pendiri || '',
+          pimpinan: initialData?.pimpinan || '',
+          jumlah_santri: initialData?.jumlah_santri || '',
+          program_unggulan: initialData?.program_unggulan || '',
+          website_url: initialData?.website_url || '',
+          telepon: initialData?.telepon || '',
+          medsos_url: initialData?.medsos_url || ''
+        });
+        
+        const [saving, setSaving] = useState(false);
+        const [previewMode, setPreviewMode] = useState(false);
+        const [uploading, setUploading] = useState(false);
+        const [previewContent, setPreviewContent] = useState('');
+        const [isEditorReady, setIsEditorReady] = useState(false);
+        
+        const quillRef = useRef(null);
+        const quillInstance = useRef(null);
+        const saveTimeoutRef = useRef(null);
+
+        // DRAFT: Ambil draf
+        useEffect(() => {
+          if (!isEdit) {
+            const savedDraft = localStorage.getItem('draft_artikel');
+            if (savedDraft) {
+              const parsed = JSON.parse(savedDraft);
+              if (window.confirm('Ada draf artikel yang belum selesai. Lanjutkan menulis?')) {
+                setFormData(prev => ({ ...prev, ...parsed }));
+              } else {
+                localStorage.removeItem('draft_artikel');
+              }
+            }
+          }
+        }, [isEdit]);
+
+        // PERBAIKAN 2: Debounce (menunda) proses simpan draf agar tidak menghambat ketikan
+        useEffect(() => {
+          if (!isEdit && formData.title) {
+            if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+            saveTimeoutRef.current = setTimeout(() => {
+              localStorage.setItem('draft_artikel', JSON.stringify(formData));
+            }, 1000); // Hanya simpan jika Anda berhenti mengetik selama 1 detik
+          }
+          return () => { if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current); };
+        }, [formData, isEdit]);
+
+        // INISIALISASI QUILL
+        useEffect(() => {
+          if (quillRef.current && !quillInstance.current) {
+            quillInstance.current = new Quill(quillRef.current, {
+              theme: 'snow',
+              placeholder: 'Tulis isi artikel di sini...',
+              modules: {
+                toolbar: {
+                  container: [ [{ 'header': [2, 3, false] }], ['bold', 'italic', 'underline', 'blockquote'], [{ 'list': 'ordered' }, { 'list': 'bullet' }], ['link', 'image'], ['clean'] ],
+                  handlers: {
+                    image: () => {
+                      const input = document.createElement('input');
+                      input.setAttribute('type', 'file');
+                      input.setAttribute('accept', 'image/*');
+                      input.click();
+                      input.onchange = async () => {
+                        const file = input.files[0];
+                        if (file) {
+                          try {
+                            setUploading(true);
+                            const url = await uploadImage(file, auth);
+                            const range = quillInstance.current.getSelection(true);
+                            quillInstance.current.insertEmbed(range.index, 'image', url);
+                            quillInstance.current.setSelection(range.index + 1);
+                          } catch (err) { alert(err.message); } finally { setUploading(false); }
+                        }
+                      };
+                    }
+                  }
+                }
+              }
+            });
+
+            if (initialData && (initialData.content || initialData.description)) {
+              setTimeout(() => {
+                if (quillInstance.current) {
+                  quillInstance.current.clipboard.dangerouslyPasteHTML(initialData.content || initialData.description);
+                }
+              }, 50);
+            }
+            
+            setTimeout(() => setIsEditorReady(true), 100);
+          }
+        }, []); 
+
+        const handleChange = (e) => {
+          const { name, value, type, checked } = e.target;
+          setFormData(prev => ({ ...prev, [name]: type === 'checkbox' ? checked : value }));
+        };
+
+        const handleCoverUpload = async (e) => {
+          const file = e.target.files[0];
+          if (file) {
+            try {
+              setUploading(true);
+              const url = await uploadImage(file, auth);
+              setFormData(prev => ({ ...prev, image_url: url }));
+            } catch (err) { alert(err.message); } finally { setUploading(false); }
+          }
+        };
+
+        const generateSlug = () => {
+          const slug = formData.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)+/g, '');
+          setFormData(prev => ({ ...prev, slug }));
+        };
+
+        const handlePreview = () => {
+          const html = quillInstance.current ? quillInstance.current.root.innerHTML : '';
+          setPreviewContent(html);
+          setPreviewMode(true);
+        };
+
+        const handleSubmit = async (e) => {
+          if (e) e.preventDefault();
+          setSaving(true);
+          
+          const finalContent = quillInstance.current ? quillInstance.current.root.innerHTML : '';
+          const isoDate = new Date(formData.published_at).toISOString();
+
+          const payload = {
+            id: formData.id || 'art-' + Date.now(),
+            slug: formData.slug || 'artikel-' + Date.now(),
+            title: formData.title,
+            name: formData.title,
+            summary: formData.summary,
+            bio: formData.summary,
+            description: formData.summary,
+            content: finalContent,
+            category: formData.category,
+            author: formData.author,
+            image_url: formData.image_url,
+            image_alt: formData.image_alt,
+            featured: formData.featured,
+            status: formData.status,
+            published_at: isoDate,
+            date_start: isoDate,
+            views: formData.views,
+            _old_section: isEdit ? (initialData?._section || initialData?.section || formData.section) : formData.section,
+            alamat: formData.alamat, tahun_berdiri: formData.tahun_berdiri, pendiri: formData.pendiri, pimpinan: formData.pimpinan, jumlah_santri: formData.jumlah_santri, program_unggulan: formData.program_unggulan, website_url: formData.website_url, telepon: formData.telepon, medsos_url: formData.medsos_url
+          };
+
+          try {
+            const isEditingSubmission = isEdit && initialData?.status === 'pending';
+            const url = isEditingSubmission 
+              ? `${API_URL}/api/submission/${formData.id}` 
+              : (isEdit ? `${API_URL}/api/article/${formData.section}/${formData.id}` : `${API_URL}/api/article`);
+            
+            const method = isEdit ? 'PUT' : 'POST';
+
+            const res = await fetch(url, {
+              method: method,
+              headers: { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + btoa(`${auth.username}:${auth.password}`) },
+              body: JSON.stringify({ ...payload, section: formData.section })
+            });
+            const json = await res.json();
+            
+            if (json.success) { 
+              localStorage.removeItem('draft_artikel'); 
+              alert(isEdit ? 'Artikel diperbarui!' : 'Artikel disimpan!'); 
+              onSave(); 
+            } 
+            else { alert('Gagal: ' + json.error); }
+          } catch (err) { alert(err.message); } finally { setSaving(false); }
+        };
+
+        if (previewMode) {
+          return React.createElement('div', { className: 'bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-10 max-w-4xl mx-auto w-full' },
+            React.createElement('div', { className: 'flex flex-col md:flex-row justify-between items-start md:items-center mb-6 pb-4 border-b gap-4' },
+              React.createElement('h2', { className: 'text-lg font-bold text-gray-500 uppercase tracking-widest' }, 'Preview Artikel'),
+              React.createElement('button', { onClick: () => setPreviewMode(false), className: 'text-sm font-medium text-brand-600 hover:text-brand-800 bg-brand-50 px-4 py-2 rounded-lg' }, '← Kembali Edit')
+            ),
+            React.createElement('span', { className: 'bg-brand-600 text-white px-3 py-1 rounded-full text-xs font-bold uppercase' }, formData.section),
+            React.createElement('h1', { className: 'text-2xl md:text-3xl font-bold text-gray-900 mt-4 mb-2 break-words' }, formData.title),
+            React.createElement('div', { className: 'flex flex-wrap gap-4 text-sm text-gray-500 mb-6 border-b pb-4' },
+              React.createElement('span', null, formData.author),
+              React.createElement('span', null, new Date(formData.published_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }))
+            ),
+            formData.image_url && React.createElement('img', { src: formData.image_url, className: 'w-full h-48 md:h-64 object-cover rounded-xl mb-6' }),
+            React.createElement('div', { className: 'prose prose-sm md:prose-lg max-w-none text-gray-700 leading-relaxed overflow-x-hidden break-words', dangerouslySetInnerHTML: { __html: previewContent } }),
+            React.createElement('div', { className: 'mt-10 pt-6 border-t flex justify-end' },
+              React.createElement('button', { onClick: handleSubmit, disabled: saving, className: 'w-full md:w-auto px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-lg' }, saving ? 'Menyimpan...' : (isEdit ? 'Update Artikel' : 'Publish Sekarang'))
+            )
+          );
+        }
+
+        return React.createElement('div', { className: 'bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-6 pb-20 md:pb-6 w-full overflow-hidden' },
+          React.createElement('div', { className: 'flex justify-between items-center mb-6 pb-4 border-b' },
+            React.createElement('h2', { className: 'text-lg md:text-xl font-bold text-gray-800' }, isEdit ? 'Edit Artikel' : 'Tulis Artikel Baru'),
+            React.createElement('button', { type: 'button', onClick: onCancel, className: 'text-sm text-gray-500 hover:text-gray-800 bg-gray-100 px-3 py-1 rounded' }, 'Batal')
+          ),
+          React.createElement('form', { onSubmit: handleSubmit, className: 'space-y-5' },
+            
+            React.createElement('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4 bg-brand-50 p-4 rounded-lg border border-brand-100' },
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-bold text-brand-800 mb-1' }, 'Tipe Konten'),
+                React.createElement('select', { name: 'section', value: formData.section, onChange: handleChange, className: 'w-full px-3 py-2 border border-brand-300 rounded-md font-semibold text-brand-700' },
+                  SECTIONS.map(s => React.createElement('option', { key: s.id, value: s.id }, s.label))
+                )
+              ),
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-medium mb-1' }, 'Kategori / Label'),
+                React.createElement('input', { name: 'category', value: formData.category, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm', placeholder: 'Misal: Prestasi, Fiqih, dll' })
+              )
+            ),
+
+            formData.section === 'pesantren' && React.createElement('div', { className: 'bg-yellow-50 p-4 rounded-lg border border-yellow-200 space-y-4' },
+              React.createElement('h3', { className: 'font-bold text-yellow-800 text-sm mb-2' }, 'Kartu Data Pesantren'),
+              React.createElement('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
+                React.createElement('div', null, React.createElement('label', { className: 'block text-xs font-medium mb-1' }, 'Alamat Lengkap'), React.createElement('input', { name: 'alamat', value: formData.alamat, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm' })),
+                React.createElement('div', null, React.createElement('label', { className: 'block text-xs font-medium mb-1' }, 'Tahun Berdiri'), React.createElement('input', { name: 'tahun_berdiri', value: formData.tahun_berdiri, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm', placeholder: 'Contoh: 1975' })),
+                React.createElement('div', null, React.createElement('label', { className: 'block text-xs font-medium mb-1' }, 'Tokoh Pendiri'), React.createElement('input', { name: 'pendiri', value: formData.pendiri, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm' })),
+                React.createElement('div', null, React.createElement('label', { className: 'block text-xs font-medium mb-1' }, 'Pimpinan Saat Ini'), React.createElement('input', { name: 'pimpinan', value: formData.pimpinan, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm' })),
+                React.createElement('div', null, React.createElement('label', { className: 'block text-xs font-medium mb-1' }, 'Jumlah Santri'), React.createElement('input', { name: 'jumlah_santri', value: formData.jumlah_santri, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm', placeholder: 'Contoh: 3000+' })),
+                React.createElement('div', null, React.createElement('label', { className: 'block text-xs font-medium mb-1' }, 'Program Unggulan'), React.createElement('input', { name: 'program_unggulan', value: formData.program_unggulan, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm', placeholder: 'Contoh: Tahfidz, Bahasa Arab' })),
+                React.createElement('div', null, React.createElement('label', { className: 'block text-xs font-medium mb-1' }, 'Website Resmi'), React.createElement('input', { name: 'website_url', value: formData.website_url, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm', placeholder: 'https://...' })),
+                React.createElement('div', null, React.createElement('label', { className: 'block text-xs font-medium mb-1' }, 'No. WhatsApp / Telepon'), React.createElement('input', { name: 'telepon', value: formData.telepon, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm', placeholder: '08123456789' })),
+                React.createElement('div', null, React.createElement('label', { className: 'block text-xs font-medium mb-1' }, 'Link Media Sosial (IG/FB)'), React.createElement('input', { name: 'medsos_url', value: formData.medsos_url, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm', placeholder: 'https://instagram.com/...' }))
+              )
+            ),
+
+            React.createElement('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-medium mb-1' }, 'Nama Pesantren / Judul'),
+                React.createElement('input', { name: 'title', required: true, value: formData.title, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md', placeholder: 'Masukkan nama pesantren...' })
+              ),
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-medium mb-1 flex justify-between' }, 'Slug URL', React.createElement('button', { type: 'button', onClick: generateSlug, className: 'text-brand-600 text-xs' }, 'Generate otomatis')),
+                React.createElement('input', { name: 'slug', required: true, value: formData.slug, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md bg-gray-50', placeholder: 'nama-pesantren' })
+              )
+            ),
+
+            React.createElement('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-medium mb-1' }, 'Tanggal Terbit'),
+                React.createElement('input', { type: 'datetime-local', name: 'published_at', required: true, value: formData.published_at, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm' })
+              ),
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-medium mb-1' }, 'Penulis / Admin'),
+                React.createElement('input', { name: 'author', value: formData.author, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm' })
+              )
+            ),
+
+            React.createElement('div', null,
+              React.createElement('label', { className: 'block text-sm font-medium mb-1' }, 'Ringkasan Singkat (Summary)'),
+              React.createElement('textarea', { name: 'summary', required: true, rows: 2, value: formData.summary, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md', placeholder: 'Tulis ringkasan...' })
+            ),
+            React.createElement('div', null,
+              React.createElement('label', { className: 'block text-sm font-medium mb-2' }, 'Isi Lengkap / Profil'),
+              React.createElement('div', { className: 'bg-white rounded-lg border border-gray-300 overflow-hidden w-full relative', style: { minHeight: '250px' } },
+                !isEditorReady && React.createElement('div', { className: 'absolute inset-0 flex items-center justify-center bg-white z-10 text-gray-500 font-medium text-sm' }, 'Memuat Editor...'),
+                React.createElement('div', { ref: quillRef, className: 'text-base', style: { display: isEditorReady ? 'block' : 'none' } })
+              ),
+              uploading && React.createElement('p', { className: 'text-xs text-brand-600 mt-1 animate-pulse' }, 'Sedang mengunggah gambar...')
+            ),
+            React.createElement('div', { className: 'border p-4 rounded-lg bg-gray-50' },
+              React.createElement('label', { className: 'block text-sm font-bold mb-2' }, 'Gambar Utama / Banner'),
+              React.createElement('div', { className: 'flex flex-col md:flex-row gap-4' },
+                React.createElement('div', { className: 'flex-1' },
+                  React.createElement('label', { className: 'text-xs text-gray-500 mb-1 block' }, 'Opsi A: URL Gambar'),
+                  React.createElement('input', { name: 'image_url', value: formData.image_url, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm', placeholder: 'https://...' })
+                ),
+                React.createElement('div', { className: 'flex-1' },
+                  React.createElement('label', { className: 'text-xs text-gray-500 mb-1 block' }, 'Opsi B: Upload (Maks 2MB)'),
+                  React.createElement('input', { type: 'file', accept: 'image/*', onChange: handleCoverUpload, className: 'w-full text-sm mt-1' })
+                )
+              ),
+              React.createElement('div', { className: 'mt-3' },
+                React.createElement('label', { className: 'text-xs text-gray-500 mb-1 block' }, 'Teks Alt / Keterangan Gambar (Untuk SEO & Aksesibilitas)'),
+                React.createElement('input', { name: 'image_alt', value: formData.image_alt, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm', placeholder: 'Contoh: Foto santri sedang mengaji di Pesantren Al-Hikmah' })
+              ),                  
+              formData.image_url && React.createElement('img', { src: formData.image_url, className: 'h-20 mt-2 rounded object-cover border' })
+            ),
+            React.createElement('div', { className: 'flex flex-col md:flex-row gap-4 md:gap-6 md:items-center pt-2' },
+              React.createElement('label', { className: 'flex items-center gap-2 text-sm' },
+                React.createElement('input', { type: 'checkbox', name: 'featured', checked: formData.featured, onChange: handleChange, className: 'w-4 h-4 text-brand-600 rounded' }),
+                'Jadikan Sorotan Utama (Featured)'
+              ),
+              React.createElement('label', { className: 'flex items-center gap-2 text-sm' },
+                'Status: ',
+                React.createElement('select', { name: 'status', value: formData.status, onChange: handleChange, className: 'border rounded-md px-2 py-1 text-sm' },
+                  React.createElement('option', { value: 'published' }, 'Published (Tayang)'),
+                  React.createElement('option', { value: 'draft' }, 'Draft (Simpan Saja)')
+                )
+              )
+            ),
+            React.createElement('div', { className: 'flex flex-col md:flex-row justify-end gap-3 pt-4 border-t mt-4' },
+              React.createElement('button', { type: 'button', onClick: onCancel, className: 'w-full md:w-auto px-5 py-2 border rounded-lg hover:bg-gray-50 text-gray-600 order-2 md:order-1' }, 'Batal'),
+              React.createElement('button', { type: 'button', onClick: handlePreview, className: 'w-full md:w-auto px-5 py-2 border-2 border-brand-600 text-brand-700 font-bold rounded-lg hover:bg-brand-50 flex items-center justify-center gap-2 order-1 md:order-2' },
+                React.createElement(Icon, { name: 'eye', className: 'w-4 h-4' }), ' Preview'
+              ),
+              React.createElement('button', { type: 'submit', disabled: saving, className: 'w-full md:w-auto px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-lg disabled:opacity-50 flex items-center justify-center gap-2 order-3' },
+                saving ? 'Menyimpan...' : React.createElement(React.Fragment, null, React.createElement(Icon, { name: 'save', className: 'w-4 h-4' }), isEdit ? ' Simpan Perubahan' : ' Simpan & Publish')
+              )
+            )
+          )
+        );
+      }
+      
+      function StatsView({ auth, statsData, statsLoading, statsDays, setStatsDays, fetchStats }) {
+        return React.createElement('div', { className: 'space-y-6 w-full' },
+          React.createElement('div', { className: 'flex flex-col md:flex-row justify-between items-start md:items-center gap-4' },
+            React.createElement('div', null,
+              React.createElement('h2', { className: 'text-2xl font-bold text-gray-800' }, 'Statistik Website'),
+              React.createElement('p', { className: 'text-sm text-gray-500' }, 'Data kunjungan dari Cloudflare Web Analytics')
+            ),
+            React.createElement('div', { className: 'flex gap-2 bg-white p-1 rounded-lg border shadow-sm' },
+              [7, 30].map(d => 
+                React.createElement('button', {
+                  key: d, onClick: () => { setStatsDays(d); fetchStats(d); },
+                  className: `px-4 py-1.5 rounded-md text-sm font-medium transition-colors ${statsDays === d ? 'bg-brand-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`
+                }, d + ' Hari')
+              )
+            )
+          ),
+          statsLoading ? React.createElement('div', { className: 'text-center py-20 text-gray-500' }, 'Memuat data statistik...') :
+          !statsData ? React.createElement('div', { className: 'text-center py-20 text-gray-500 bg-white rounded-xl border' }, 'Data tidak tersedia.') :
+          React.createElement(React.Fragment, null,
+            React.createElement('div', { className: 'grid grid-cols-1 md:grid-cols-2 gap-4' },
+              React.createElement('div', { className: 'bg-white p-6 rounded-xl shadow-sm border border-gray-200' },
+                React.createElement('div', { className: 'flex items-center gap-3 text-brand-600 mb-2' },
+                  React.createElement(Icon, { name: 'eye', className: 'w-5 h-5' }),
+                  React.createElement('span', { className: 'font-semibold text-sm uppercase tracking-wider' }, 'Total Page Views')
+                ),
+                React.createElement('div', { className: 'text-4xl font-extrabold text-gray-900' }, statsData.totalViews.toLocaleString('id-ID')),
+                React.createElement('p', { className: 'text-xs text-gray-500 mt-1' }, 'Dalam ' + statsDays + ' hari terakhir')
+              ),
+              React.createElement('div', { className: 'bg-white p-6 rounded-xl shadow-sm border border-gray-200' },
+                React.createElement('div', { className: 'flex items-center gap-3 text-gold-600 mb-2' },
+                  React.createElement(Icon, { name: 'trending-up', className: 'w-5 h-5' }),
+                  React.createElement('span', { className: 'font-semibold text-sm uppercase tracking-wider' }, 'Rata-rata Harian')
+                ),
+                React.createElement('div', { className: 'text-4xl font-extrabold text-gray-900' }, statsData.daily.length > 0 ? Math.round(statsData.totalViews / statsData.daily.length).toLocaleString('id-ID') : 0),
+                React.createElement('p', { className: 'text-xs text-gray-500 mt-1' }, 'Kunjungan per hari')
+              )
+            ),
+            React.createElement('div', { className: 'bg-white p-6 rounded-xl shadow-sm border border-gray-200' },
+              React.createElement('h3', { className: 'font-bold text-gray-800 mb-6 flex items-center gap-2' }, React.createElement(Icon, { name: 'bar-chart-2', className: 'w-5 h-5 text-gray-400' }), 'Tren Kunjungan Harian'),
+              React.createElement('div', { className: 'h-48 flex items-end gap-2 md:gap-4' },
+                statsData.daily.map((d, i) => {
+                  const max = Math.max(...statsData.daily.map(x => x.views));
+                  const height = max > 0 ? (d.views / max) * 100 : 0;
+                  const dateObj = new Date(d.date);
+                  return React.createElement('div', { key: i, className: 'flex-1 flex flex-col items-center group relative' },
+                    React.createElement('div', { className: 'absolute -top-8 bg-gray-900 text-white text-xs py-1 px-2 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-10' }, d.views + ' views'),
+                    React.createElement('div', { className: 'w-full bg-brand-500 hover:bg-brand-600 rounded-t-sm transition-all', style: { height: Math.max(height, 2) + '%' } }),
+                    React.createElement('span', { className: 'text-[10px] text-gray-400 mt-2 block' }, dateObj.getDate() + '/' + (dateObj.getMonth() + 1))
+                  );
+                })
+              )
+            ),
+            React.createElement('div', { className: 'bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden w-full' },
+              React.createElement('div', { className: 'p-4 border-b bg-gray-50' },
+                React.createElement('h3', { className: 'font-bold text-gray-800 flex items-center gap-2' }, React.createElement(Icon, { name: 'award', className: 'w-5 h-5 text-gold-500' }), '10 Halaman Terpopuler')
+              ),
+              React.createElement('div', { className: 'overflow-x-auto w-full' },
+                React.createElement('table', { className: 'w-full text-left min-w-[400px]' },
+                  React.createElement('thead', { className: 'bg-white border-b' },
+                    React.createElement('tr', null,
+                      React.createElement('th', { className: 'p-4 text-sm font-semibold text-gray-600 w-16' }, 'No'),
+                      React.createElement('th', { className: 'p-4 text-sm font-semibold text-gray-600' }, 'Halaman URL'),
+                      React.createElement('th', { className: 'p-4 text-sm font-semibold text-gray-600 text-right w-24' }, 'Views')
+                    )
+                  ),
+                  React.createElement('tbody', null,
+                    statsData.topPages.map((page, i) => 
+                      React.createElement('tr', { key: i, className: 'border-b hover:bg-gray-50 last:border-0' },
+                        React.createElement('td', { className: 'p-4 text-sm text-gray-500' }, i + 1),
+                        React.createElement('td', { className: 'p-4 text-sm font-medium text-gray-800 truncate max-w-[200px] md:max-w-md' }, 
+                          React.createElement('a', { href: 'https://infopesantren.online' + page.path, target: '_blank', className: 'hover:text-brand-600 hover:underline' }, page.path)
+                        ),
+                        React.createElement('td', { className: 'p-4 text-sm font-bold text-brand-700 text-right' }, page.views.toLocaleString('id-ID'))
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          )
+        );
+      }
+
+      function AdsManager({ auth }) {
+        const [ads, setAds] = useState([]);
+        const [loading, setLoading] = useState(true);
+        const [formData, setFormData] = useState({ id: '', title: '', image_url: '', link_url: '', position: 'header', status: 'active' });
+        const [isEditing, setIsEditing] = useState(false);
+        const [previewAd, setPreviewAd] = useState(null);
+
+        const getAuthHeader = () => 'Basic ' + btoa(`${auth.username}:${auth.password}`);
+
+        const fetchAds = async () => {
+          setLoading(true);
+          try {
+            const cached = getCache();
+            if (cached) {
+              setAds(cached.ads || []);
+              setLoading(false);
+              return;
+            }
+            const res = await fetch(`${API_URL}/api/content`);
+            const json = await res.json();
+            if (json.success && json.data && json.data.data) {
+              setAds(json.data.data.ads || []);
+            }
+          } catch (err) { alert('Gagal mengambil data iklan'); } finally { setLoading(false); }
+        };
+
+        useEffect(() => { fetchAds(); }, []);
+
+        const handleChange = (e) => {
+          const { name, value } = e.target;
+          setFormData(prev => ({ ...prev, [name]: value }));
+        };
+
+        const handleImageUpload = async (e) => {
+          const file = e.target.files[0];
+          if (file) {
+            try {
+              const url = await uploadImage(file, auth);
+              setFormData(prev => ({ ...prev, image_url: url }));
+            } catch (err) { alert(err.message); }
+          }
+        };
+
+        const handleSubmit = async (e) => {
+          e.preventDefault();
+          const url = isEditing ? `${API_URL}/api/ads` : `${API_URL}/api/ads`;
+          const method = isEditing ? 'PUT' : 'POST';
+          const payload = { ...formData, id: formData.id || 'ad-' + Date.now() };
+
+          try {
+            const res = await fetch(url, {
+              method: method,
+              headers: { 'Content-Type': 'application/json', 'Authorization': getAuthHeader() },
+              body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            if (json.success) {
+              alert(isEditing ? 'Iklan diperbarui!' : 'Iklan ditambahkan!');
+              setFormData({ id: '', title: '', image_url: '', link_url: '', position: 'header', status: 'active' });
+              setIsEditing(false);
+              clearCache();
+              fetchAds();
+            } else { alert('Gagal: ' + json.error); }
+          } catch (err) { alert(err.message); }
+        };
+
+        const handleEdit = (ad) => {
+          setFormData(ad);
+          setIsEditing(true);
+        };
+
+        const handleDelete = async (id) => {
+          if (!confirm('Yakin ingin menghapus iklan ini?')) return;
+          try {
+            const res = await fetch(`${API_URL}/api/ads/${id}`, { method: 'DELETE', headers: { 'Authorization': getAuthHeader() } });
+            const json = await res.json();
+            if (json.success) { alert('Iklan dihapus'); clearCache(); fetchAds(); } else { alert(json.error); }
+          } catch (err) { alert(err.message); }
+        };
+
+        const selectedPosition = AD_POSITIONS.find(p => p.id === formData.position);
+
+        return React.createElement('div', { className: 'space-y-6 w-full' },
+          React.createElement('div', { className: 'bg-white rounded-xl shadow-sm border border-gray-200 p-4 md:p-6 w-full' },
+            React.createElement('h2', { className: 'text-xl font-bold text-gray-800 mb-4' }, isEditing ? 'Edit Iklan' : 'Tambah Iklan Baru'),
+            React.createElement('form', { onSubmit: handleSubmit, className: 'grid grid-cols-1 md:grid-cols-2 gap-4 w-full' },
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-medium mb-1' }, 'Nama Sponsor / Judul Iklan'),
+                React.createElement('input', { name: 'title', required: true, value: formData.title, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md' })
+              ),
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-medium mb-1' }, 'Posisi Iklan'),
+                React.createElement('select', { name: 'position', value: formData.position, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md' },
+                  AD_POSITIONS.map(p => React.createElement('option', { key: p.id, value: p.id }, p.label))
+                ),
+                selectedPosition && React.createElement('div', { className: 'mt-2 bg-blue-50 border border-blue-100 p-2 rounded text-xs text-blue-700 flex items-start gap-1' },
+                  React.createElement(Icon, { name: 'info', className: 'w-4 h-4 flex-shrink-0 mt-0.5' }),
+                  React.createElement('span', null, 'Rekomendasi Ukuran: ', React.createElement('strong', null, selectedPosition.size))
+                )
+              ),
+              React.createElement('div', null,
+                React.createElement('label', { className: 'block text-sm font-medium mb-1' }, 'URL Link Tujuan (Klik)'),
+                React.createElement('input', { name: 'link_url', required: true, value: formData.link_url, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md', placeholder: 'https://...' })
+              ),
+              React.createElement('div', { className: 'flex flex-col gap-2' },
+                React.createElement('div', null,
+                  React.createElement('label', { className: 'block text-sm font-medium mb-1' }, 'URL Gambar (Opsional)'),
+                  React.createElement('input', { name: 'image_url', value: formData.image_url, onChange: handleChange, className: 'w-full px-3 py-2 border rounded-md text-sm', placeholder: 'https://...' })
+                ),
+                React.createElement('div', null,
+                  React.createElement('label', { className: 'block text-sm font-medium mb-1' }, 'Atau Upload Gambar'),
+                  React.createElement('input', { type: 'file', accept: 'image/*', onChange: handleImageUpload, className: 'w-full text-xs mt-1' })
+                )
+              ),
+              React.createElement('div', { className: 'md:col-span-2 flex justify-end gap-2 pt-2' },
+                isEditing && React.createElement('button', { type: 'button', onClick: () => { setIsEditing(false); setFormData({ id: '', title: '', image_url: '', link_url: '', position: 'header', status: 'active' }); }, className: 'px-4 py-2 border rounded-lg text-gray-600 hover:bg-gray-50' }, 'Batal'),
+                React.createElement('button', { type: 'submit', className: 'px-6 py-2 bg-brand-600 hover:bg-brand-700 text-white font-bold rounded-lg w-full md:w-auto' }, isEditing ? 'Simpan Perubahan' : 'Tambah Iklan')
+              )
+            )
+          ),
+          React.createElement('div', { className: 'bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden w-full' },
+            React.createElement('div', { className: 'overflow-x-auto w-full' },
+              React.createElement('table', { className: 'w-full text-left min-w-[500px]' },
+                React.createElement('thead', { className: 'bg-gray-50 border-b' },
+                  React.createElement('tr', null,
+                    React.createElement('th', { className: 'p-4 text-sm' }, 'Judul'),
+                    React.createElement('th', { className: 'p-4 text-sm' }, 'Posisi'),
+                    React.createElement('th', { className: 'p-4 text-sm' }, 'Status'),
+                    React.createElement('th', { className: 'p-4 text-sm text-right' }, 'Aksi')
+                  )
+                ),
+                React.createElement('tbody', null,
+                  loading ? React.createElement('tr', null, React.createElement('td', { colSpan: 4, className: 'p-4 text-center' }, 'Memuat...')) :
+                  ads.map(ad => 
+                    React.createElement('tr', { key: ad.id, className: 'border-b hover:bg-gray-50' },
+                      React.createElement('td', { className: 'p-4 text-sm font-medium break-words max-w-[150px]' }, ad.title),
+                      React.createElement('td', { className: 'p-4 text-sm break-words max-w-[120px]' }, AD_POSITIONS.find(p => p.id === ad.position)?.label || ad.position),
+                      React.createElement('td', { className: 'p-4 text-sm' }, React.createElement('span', { className: 'bg-green-100 text-green-700 px-2 py-1 rounded text-xs' }, ad.status)),
+                      React.createElement('td', { className: 'p-4 text-right flex justify-end gap-2' },
+                        React.createElement('button', { onClick: () => setPreviewAd(ad), className: 'text-gray-500 hover:text-gray-700 p-1' }, React.createElement(Icon, { name: 'eye', className: 'w-4 h-4' })),
+                        React.createElement('button', { onClick: () => handleEdit(ad), className: 'text-blue-600 hover:text-blue-800 p-1' }, React.createElement(Icon, { name: 'edit', className: 'w-4 h-4' })),
+                        React.createElement('button', { onClick: () => handleDelete(ad.id), className: 'text-red-500 hover:text-red-700 p-1' }, React.createElement(Icon, { name: 'trash-2', className: 'w-4 h-4' }))
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          ),
+          previewAd && React.createElement('div', { className: 'fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4' },
+            React.createElement('div', { className: 'bg-white rounded-xl p-6 max-w-md w-full shadow-2xl relative' },
+              React.createElement('button', { onClick: () => setPreviewAd(null), className: 'absolute top-3 right-3 text-gray-400' }, React.createElement(Icon, { name: 'x', className: 'w-5 h-5' })),
+              React.createElement('h3', { className: 'font-bold text-center mb-4' }, 'Preview Iklan'),
+              React.createElement('div', { className: 'border p-2 rounded-lg text-center bg-gray-50' },
+                React.createElement('a', { href: previewAd.link_url, target: '_blank', className: 'block' },
+                  React.createElement('img', { src: previewAd.image_url, className: 'w-full h-auto object-cover rounded mb-2' }),
+                  React.createElement('span', { className: 'text-sm font-bold text-brand-700 break-words' }, previewAd.title)
+                )
+              )
+            )
+          )
+        );
+      }
+
+      function Dashboard({ auth, onLogout }) {
+        const [view, setView] = useState('list'); 
+        const [activeSection, setActiveSection] = useState('berita');
+        const [editData, setEditData] = useState(null);
+        
+        // PERBAIKAN 3: Simpan seluruh data di memori (allData), bukan membaca ulang cache setiap pindah menu
+        const [allData, setAllData] = useState(null);
+        const [loading, setLoading] = useState(true);
+        const [previewSub, setPreviewSub] = useState(null);
+
+        const [statsData, setStatsData] = useState(null);
+        const [statsLoading, setStatsLoading] = useState(false);
+        const [statsDays, setStatsDays] = useState(7);
+
+        const getAuthHeader = () => 'Basic ' + btoa(`${auth.username}:${auth.password}`);
+
+        const fetchData = async (forceRefresh = false) => {
+          setLoading(true);
+          try {
+            let d = allData;
+            if (!d || forceRefresh) {
+              const cached = getCache();
+              if (cached && !forceRefresh) {
+                d = cached;
+              } else {
+                const res = await fetch(`${API_URL}/api/content`);
+                const json = await res.json();
+                if (json.success && json.data && json.data.data) {
+                  d = json.data.data;
+                  setCache(d);
+                } else {
+                  throw new Error('Format data dari API tidak sesuai');
+                }
+              }
+              setAllData(d);
+            }
+          } catch (err) { console.error(err); alert('Gagal mengambil data: ' + err.message); } finally { setLoading(false); }
+        };
+
+        // Panggil fetchData hanya saat pertama kali load
+        useEffect(() => { fetchData(); }, []);
+
+        // Filter artikel secara instan ketika activeSection berubah (tanpa fetch ulang)
+        const articles = useMemo(() => {
+          if (!allData || !allData[activeSection]) return [];
+          const formatted = allData[activeSection].map(x => ({...x, _section: activeSection}));
+          return formatted.sort((a, b) => new Date(b.published_at || b.date_start || 0) - new Date(a.published_at || a.date_start || 0));
+        }, [allData, activeSection]);
+
+        const submissions = allData?.submissions || [];
+
+        const fetchStats = async (days) => {
+          setStatsLoading(true);
+          try {
+            const res = await fetch(`${API_URL}/api/stats?days=${days}`, { headers: { 'Authorization': getAuthHeader() } });
+            const json = await res.json();
+            if (json.success) setStatsData(json.data);
+            else alert('Gagal memuat statistik: ' + json.error);
+          } catch (err) { alert(err.message); } finally { setStatsLoading(false); }
+        };
+
+        const handleDelete = async (id, section) => {
+          if (!confirm('Yakin ingin menghapus artikel ini?')) return;
+          try {
+            const res = await fetch(`${API_URL}/api/article/${section}/${id}`, { method: 'DELETE', headers: { 'Authorization': getAuthHeader() } });
+            const json = await res.json();
+            if (json.success) { 
+              alert('Artikel dihapus'); 
+              clearCache();
+              setAllData(null); // Reset state agar fetch data terbaru
+              fetchData(true);
+            } else { alert('Gagal: ' + json.error); }
+          } catch (err) { alert(err.message); }
+        };
+
+        const handleModerate = async (id, action, section = '') => {
+          if (!confirm(`Yakin ingin ${action === 'publish' ? 'mempublikasikan' : 'mengarsipkan'} tulisan ini?`)) return;
+          try {
+            const res = await fetch(`${API_URL}/api/moderate`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'Authorization': getAuthHeader() },
+              body: JSON.stringify({ id, action, targetSection: section })
+            });
+            const json = await res.json();
+            if (json.success) { 
+              alert('Berhasil!'); 
+              clearCache(); 
+              setAllData(null);
+              fetchData(true); 
+            } else { alert(json.error); }
+          } catch (err) { alert(err.message); }
+        };
+
+        const handleEditClick = (article) => { setEditData(article); setView('edit'); };
+        const handleEditSubmission = (sub) => { setEditData({ ...sub, _section: 'berita', status: 'pending' }); setView('edit_submission'); };
+        const handleCreateClick = () => { setEditData(null); setView('create'); };
+        
+        const onSaveSuccess = () => { 
+          clearCache();
+          window.location.reload(); 
+        };
+
+        const displayDate = (isoString) => {
+          if (!isoString) return '-';
+          return new Date(isoString).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+        };
+
+        // Render ulang ikon Lucide secara global setiap kali tampilan berubah
+        useEffect(() => {
+          if (window.lucide) {
+            const timer = setTimeout(() => window.lucide.createIcons(), 50);
+            return () => clearTimeout(timer);
+          }
+        });
+
+        return React.createElement('div', { className: 'flex min-h-screen pb-16 md:pb-0 w-full overflow-x-hidden' },
+          
+          React.createElement('aside', { className: 'w-64 bg-gray-900 text-white flex-col hidden md:flex fixed h-full z-10' },
+            React.createElement('div', { className: 'h-16 flex items-center justify-center border-b border-gray-800 bg-gray-950' },
+              React.createElement('h1', { className: 'text-xl font-extrabold tracking-wider' }, 'Info', React.createElement('span', { className: 'text-brand-500' }, 'Pesantren'), React.createElement('span', { className: 'text-gold-500' }, '.admin'))
+            ),
+            React.createElement('nav', { className: 'flex-1 p-4 space-y-1 overflow-y-auto' },
+              
+              React.createElement('button', { onClick: () => { setView('stats'); fetchStats(statsDays); }, className: `w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors mb-4 bg-gray-800 hover:bg-gray-700 ${view === 'stats' ? 'text-white ring-2 ring-brand-500' : 'text-gray-300'}` },
+                React.createElement(Icon, { name: 'bar-chart-3', className: 'w-5 h-5 text-brand-400' }), React.createElement('span', { className: 'font-bold' }, 'Statistik')
+              ),
+
+              React.createElement('button', { onClick: () => setView('ads'), className: `w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors mb-4 ${view === 'ads' ? 'bg-brand-600 text-white' : 'bg-gray-800 hover:bg-gray-700 text-gray-200'}` },
+                React.createElement(Icon, { name: 'megaphone', className: 'w-5 h-5' }), ' Kelola Iklan'
+              ),
+
+              React.createElement('button', { onClick: () => { setView('submissions'); }, className: `w-full flex items-center justify-between px-4 py-3 rounded-lg transition-colors mb-4 bg-gray-800 hover:bg-gray-700 ${view === 'submissions' ? 'text-white ring-2 ring-gold-500' : 'text-gray-300'}` },
+                React.createElement('div', { className: 'flex items-center gap-3' },
+                  React.createElement(Icon, { name: 'inbox', className: 'w-5 h-5 text-gold-400' }),
+                  React.createElement('span', { className: 'font-bold' }, 'Kiriman Masuk')
+                ),
+                submissions.length > 0 && React.createElement('span', { className: 'bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full' }, submissions.length)
+              ),
+
+              React.createElement('button', { onClick: handleCreateClick, className: `w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors mb-4 ${view === 'create' ? 'bg-brand-600 text-white' : 'bg-gray-800 hover:bg-gray-700 text-gray-200'}` },
+                React.createElement(Icon, { name: 'plus-circle', className: 'w-5 h-5' }), ' Tulis Artikel Baru'
+              ),
+              
+              React.createElement('div', { className: 'text-xs font-bold text-gray-500 uppercase tracking-wider mb-2 mt-6 px-2' }, 'Kategori Konten'),
+              SECTIONS.map(sec => 
+                React.createElement('button', { key: sec.id, onClick: () => { setActiveSection(sec.id); setView('list'); }, className: `w-full flex items-center gap-3 px-4 py-2.5 rounded-lg transition-colors ${view === 'list' && activeSection === sec.id ? 'bg-brand-600 text-white' : 'hover:bg-gray-800 text-gray-400'}` },
+                  React.createElement(Icon, { name: sec.icon, className: 'w-5 h-5' }), ' ', sec.label
+                )
+              ),
+              React.createElement('a', { href: 'https://infopesantren.online', target: '_blank', className: 'w-full flex items-center gap-3 px-4 py-3 rounded-lg hover:bg-gray-800 text-gray-400 transition-colors mt-8 border-t border-gray-800 pt-4' },
+                React.createElement(Icon, { name: 'external-link', className: 'w-5 h-5' }), ' Kunjungi Web'
+              )
+            ),
+            React.createElement('div', { className: 'p-4 border-t border-gray-800' },
+              React.createElement('button', { onClick: onLogout, className: 'w-full flex items-center justify-center gap-2 bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white px-4 py-2 rounded-lg transition-colors' },
+                React.createElement(Icon, { name: 'log-out', className: 'w-4 h-4' }), ' Logout'
+              )
+            )
+          ),
+
+          React.createElement('main', { className: 'flex-1 flex flex-col min-h-screen md:ml-64 bg-gray-50 w-full overflow-x-hidden' },
+            React.createElement('header', { className: 'bg-white shadow-sm h-16 flex items-center px-4 md:hidden justify-between sticky top-0 z-20' },
+              React.createElement('span', { className: 'font-bold text-gray-800' }, 'Admin Panel'),
+              React.createElement('button', { onClick: onLogout, className: 'text-red-600 text-sm font-bold' }, 'Logout')
+            ),
+            
+            React.createElement('div', { className: 'flex-1 p-4 md:p-8 w-full max-w-full overflow-x-hidden' },
+              
+              view === 'stats' ? React.createElement(StatsView, { auth, statsData, statsLoading, statsDays, setStatsDays, fetchStats }) :
+              view === 'ads' ? React.createElement(AdsManager, { auth }) :
+              view === 'submissions' ? React.createElement('div', { className: 'w-full' },
+                React.createElement('h2', { className: 'text-2xl font-bold text-gray-800 mb-6' }, 'Kiriman Masuk (Perlu Ditinjau)'),
+                loading ? React.createElement('div', { className: 'text-center py-10 text-gray-500' }, 'Memuat data...') :
+                submissions.length === 0 ? React.createElement('div', { className: 'text-center py-10 text-gray-500 bg-white rounded-xl border' }, 'Belum ada kiriman baru.') :
+                React.createElement('div', { className: 'space-y-4' },
+                  submissions.map(sub => 
+                    React.createElement('div', { key: sub.id, className: 'bg-white rounded-xl shadow-sm border border-gray-200 p-5 w-full' },
+                      React.createElement('div', { className: 'flex justify-between items-start mb-2' },
+                        React.createElement('div', { className: 'flex-1 min-w-0 pr-2' },
+                          React.createElement('span', { className: 'bg-gold-100 text-gold-700 px-2 py-0.5 rounded text-[10px] uppercase font-bold mb-1 inline-block' }, sub.category),
+                          React.createElement('h3', { className: 'font-bold text-gray-900 text-lg leading-snug break-words' }, sub.title)
+                        ),
+                        React.createElement('span', { className: 'text-xs text-gray-500 whitespace-nowrap' }, displayDate(sub.submitted_at))
+                      ),
+                      React.createElement('div', { className: 'flex flex-wrap items-center gap-2 text-sm text-gray-600 mb-4 bg-gray-50 p-2 rounded' },
+                        React.createElement(Icon, { name: 'user', className: 'w-4 h-4 flex-shrink-0' }), React.createElement('span', { className: 'break-all' }, sub.author_name),
+                        React.createElement(Icon, { name: 'phone', className: 'w-4 h-4 ml-2 flex-shrink-0' }), React.createElement('span', null, sub.author_contact)
+                      ),
+                      React.createElement('p', { className: 'text-sm text-gray-500 mb-4 line-clamp-3' }, sub.summary),
+                      
+                      React.createElement('div', { className: 'flex flex-col md:flex-row justify-end gap-2 pt-3 border-t' },
+                        React.createElement('div', { className: 'flex gap-2 w-full md:w-auto' },
+                          React.createElement('button', { onClick: () => setPreviewSub(sub), className: 'flex-1 md:flex-none flex items-center justify-center gap-1 text-sm font-medium text-brand-700 bg-brand-50 hover:bg-brand-100 px-4 py-1.5 rounded-md' },
+                            React.createElement(Icon, { name: 'eye', className: 'w-4 h-4' }), ' Preview'
+                          ),
+                          React.createElement('button', { onClick: () => handleEditSubmission(sub), className: 'flex-1 md:flex-none flex items-center justify-center gap-1 text-sm font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 px-4 py-1.5 rounded-md' },
+                            React.createElement(Icon, { name: 'edit', className: 'w-4 h-4' }), ' Edit'
+                          )
+                        ),
+                        React.createElement('select', { 
+                          id: `section-${sub.id}`, className: 'border rounded-md px-2 py-1.5 text-sm w-full md:w-auto',
+                          defaultValue: 'berita'
+                        }, SECTIONS.map(s => React.createElement('option', { key: s.id, value: s.id }, 'Tayang di: ' + s.label))),
+                        React.createElement('button', { onClick: () => handleModerate(sub.id, 'publish', document.getElementById(`section-${sub.id}`).value), className: 'w-full md:w-auto flex items-center justify-center gap-1 text-sm font-bold text-white bg-brand-600 hover:bg-brand-700 px-4 py-1.5 rounded-md' },
+                          React.createElement(Icon, { name: 'check', className: 'w-4 h-4' }), ' Publish'
+                        ),
+                        React.createElement('button', { onClick: () => handleModerate(sub.id, 'archive'), className: 'w-full md:w-auto flex items-center justify-center gap-1 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 px-4 py-1.5 rounded-md' },
+                          React.createElement(Icon, { name: 'archive', className: 'w-4 h-4' }), ' Arsipkan'
+                        )
+                      )
+                    )
+                  )
+                )
+              ) :
+              
+              view === 'list' ? 
+                React.createElement('div', { className: 'w-full' },
+                  React.createElement('div', { className: 'flex justify-between items-center mb-6' },
+                    React.createElement('h2', { className: 'text-2xl font-bold text-gray-800 capitalize' }, 'Daftar ' + activeSection),
+                    React.createElement('button', { onClick: handleCreateClick, className: 'hidden md:flex bg-brand-600 hover:bg-brand-700 text-white px-4 py-2 rounded-lg font-medium items-center gap-2' },
+                      React.createElement(Icon, { name: 'plus', className: 'w-4 h-4' }), ' Tulis Baru'
+                    )
+                  ),
+                  loading ? React.createElement('div', { className: 'text-center py-10 text-gray-500' }, 'Memuat data...') :
+                  articles.length === 0 ? React.createElement('div', { className: 'text-center py-10 text-gray-500' }, 'Belum ada artikel di kategori ini.') :
+                  React.createElement(React.Fragment, null,
+                    React.createElement('div', { className: 'bg-white rounded-xl shadow-sm border overflow-hidden hidden md:block w-full' },
+                      React.createElement('div', { className: 'overflow-x-auto w-full' },
+                        React.createElement('table', { className: 'w-full text-left min-w-[600px]' },
+                          React.createElement('thead', { className: 'bg-gray-50 border-b' },
+                            React.createElement('tr', null,
+                              React.createElement('th', { className: 'p-4 text-sm font-semibold' }, 'Judul Artikel'),
+                              React.createElement('th', { className: 'p-4 text-sm font-semibold' }, 'Tanggal'),
+                              React.createElement('th', { className: 'p-4 text-sm font-semibold' }, 'Status'),
+                              React.createElement('th', { className: 'p-4 text-sm font-semibold text-right' }, 'Aksi')
+                            )
+                          ),
+                          React.createElement('tbody', null,
+                            articles.map(article => 
+                              React.createElement('tr', { key: article.id, className: 'border-b hover:bg-gray-50' },
+                                React.createElement('td', { className: 'p-4 text-sm font-medium' },
+                                  React.createElement('div', { className: 'break-words max-w-[300px]' }, article.title || article.name),
+                                  React.createElement('div', { className: 'text-xs text-gray-500 mt-1' }, article.category)
+                                ),
+                                React.createElement('td', { className: 'p-4 text-sm text-gray-600 whitespace-nowrap' }, displayDate(article.published_at || article.date_start)),
+                                React.createElement('td', { className: 'p-4 text-sm' }, React.createElement('span', { className: 'bg-green-100 text-green-700 px-2 py-1 rounded text-xs' }, article.status)),
+                                React.createElement('td', { className: 'p-4 text-right flex justify-end gap-3' },
+                                  React.createElement('button', { onClick: () => handleEditClick(article), className: 'text-blue-600 hover:text-blue-800 p-1' }, React.createElement(Icon, { name: 'edit', className: 'w-4 h-4' })),
+                                  React.createElement('button', { onClick: () => handleDelete(article.id, article._section), className: 'text-red-500 hover:text-red-700 p-1' }, React.createElement(Icon, { name: 'trash-2', className: 'w-4 h-4' }))
+                                )
+                              )
+                            )
+                          )
+                        )
+                      )
+                    ),
+                    React.createElement('div', { className: 'md:hidden space-y-4 w-full' },
+                      articles.map(article => 
+                        React.createElement('div', { key: article.id, className: 'bg-white p-4 rounded-xl shadow-sm border border-gray-200 w-full' },
+                          React.createElement('div', { className: 'flex justify-between items-start mb-2 gap-2' },
+                            React.createElement('div', { className: 'flex-1 min-w-0' },
+                              React.createElement('h3', { className: 'font-bold text-gray-900 text-sm leading-snug break-words' }, article.title || article.name),
+                              React.createElement('span', { className: 'text-[10px] text-gray-500 mt-1 block' }, article.category)
+                            ),
+                            React.createElement('span', { className: 'bg-green-100 text-green-700 px-2 py-1 rounded text-[10px] uppercase font-bold whitespace-nowrap' }, article.status)
+                          ),
+                          React.createElement('p', { className: 'text-[10px] text-gray-400 mb-4 mt-2 flex items-center gap-1' },
+                            React.createElement(Icon, { name: 'calendar', className: 'w-3 h-3' }), displayDate(article.published_at || article.date_start)
+                          ),
+                          React.createElement('div', { className: 'flex justify-end gap-2 pt-3 border-t border-gray-100' },
+                            React.createElement('button', { onClick: () => handleEditClick(article), className: 'flex items-center gap-1 text-xs font-medium text-blue-600 bg-blue-50 px-3 py-1.5 rounded-md' }, React.createElement(Icon, { name: 'edit', className: 'w-3 h-3' }), 'Edit'),
+                            React.createElement('button', { onClick: () => handleDelete(article.id, article._section), className: 'flex items-center gap-1 text-xs font-medium text-red-600 bg-red-50 px-3 py-1.5 rounded-md' }, React.createElement(Icon, { name: 'trash-2', className: 'w-3 h-3' }), 'Hapus')
+                          )
+                        )
+                      )
+                    )
+                  )
+                )
+              : 
+                React.createElement(ArticleForm, { auth, initialData: (view === 'edit' || view === 'edit_submission') ? editData : null, onCancel: () => setView('list'), onSave: onSaveSuccess })
+            )
+          ),
+          
+          previewSub && React.createElement('div', { className: 'fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4' },
+            React.createElement('div', { className: 'bg-white rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl' },
+              React.createElement('div', { className: 'flex justify-between items-center p-4 border-b bg-gray-50' },
+                React.createElement('h3', { className: 'font-bold text-gray-800 text-lg' }, 'Preview Kiriman'),
+                React.createElement('button', { onClick: () => setPreviewSub(null), className: 'text-gray-500 hover:bg-gray-200 p-1 rounded-md' }, React.createElement(Icon, { name: 'x', className: 'w-6 h-6' }))
+              ),
+              React.createElement('div', { className: 'p-6 overflow-y-auto w-full' },
+                React.createElement('span', { className: 'bg-brand-100 text-brand-700 px-3 py-1 rounded-full text-xs font-bold uppercase mb-4 inline-block' }, previewSub.category),
+                React.createElement('h1', { className: 'text-2xl font-bold text-gray-900 mb-2 break-words' }, previewSub.title),
+                React.createElement('div', { className: 'flex flex-wrap gap-4 text-sm text-gray-500 mb-6 border-b pb-4' },
+                  React.createElement('span', { className: 'break-all' }, previewSub.author_name),
+                  React.createElement('span', null, displayDate(previewSub.submitted_at))
+                ),
+                previewSub.image_url && React.createElement('img', { src: previewSub.image_url, className: 'w-full h-64 object-cover rounded-xl mb-6' }),
+                React.createElement('div', { className: 'prose max-w-none text-gray-700 overflow-x-hidden break-words', dangerouslySetInnerHTML: { __html: previewSub.content || previewSub.description || previewSub.bio } })
+              ),
+              React.createElement('div', { className: 'p-4 border-t bg-gray-50 flex justify-end gap-2' },
+                React.createElement('button', { onClick: () => setPreviewSub(null), className: 'px-4 py-2 border rounded-lg hover:bg-gray-100 font-medium' }, 'Tutup'),
+                React.createElement('button', { onClick: () => { setPreviewSub(null); handleEditSubmission(previewSub); }, className: 'px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium' }, 'Edit Tulisan')
+              )
+            )
+          ),
+
+          React.createElement('nav', { className: 'md:hidden fixed bottom-0 w-full bg-white border-t border-gray-200 flex overflow-x-auto items-center h-16 z-50 px-2 pb-safe w-full max-w-full' },
+            React.createElement('button', { onClick: () => { setView('stats'); fetchStats(statsDays); }, className: `flex-shrink-0 flex flex-col items-center justify-center w-16 h-full space-y-1 ${view === 'stats' ? 'text-brand-600' : 'text-gray-500'}` },
+              React.createElement(Icon, { name: 'bar-chart-3', className: 'w-5 h-5' }),
+              React.createElement('span', { className: 'text-[10px] font-medium' }, 'Statistik')
+            ),
+            React.createElement('button', { onClick: () => setView('ads'), className: `flex-shrink-0 flex flex-col items-center justify-center w-16 h-full space-y-1 ${view === 'ads' ? 'text-brand-600' : 'text-gray-500'}` },
+              React.createElement(Icon, { name: 'megaphone', className: 'w-5 h-5' }),
+              React.createElement('span', { className: 'text-[10px] font-medium' }, 'Iklan')
+            ),
+            React.createElement('button', { onClick: () => setView('submissions'), className: `flex-shrink-0 flex flex-col items-center justify-center w-16 h-full space-y-1 ${view === 'submissions' ? 'text-brand-600' : 'text-gray-500'}` },
+              React.createElement('div', { className: 'relative' },
+                React.createElement(Icon, { name: 'inbox', className: 'w-5 h-5' }),
+                submissions.length > 0 && React.createElement('span', { className: 'absolute -top-1 -right-2 bg-red-500 text-white text-[8px] font-bold px-1 rounded-full' }, submissions.length)
+              ),
+              React.createElement('span', { className: 'text-[10px] font-medium' }, 'Kiriman')
+            ),
+            SECTIONS.map(sec => 
+              React.createElement('button', { 
+                key: sec.id, onClick: () => { setActiveSection(sec.id); setView('list'); }, 
+                className: `flex-shrink-0 flex flex-col items-center justify-center w-16 h-full space-y-1 ${view === 'list' && activeSection === sec.id ? 'text-brand-600' : 'text-gray-500'}` 
+              },
+                React.createElement(Icon, { name: sec.icon, className: 'w-5 h-5' }),
+                React.createElement('span', { className: 'text-[10px] font-medium' }, sec.label)
+              )
+            ),
+            React.createElement('button', { onClick: handleCreateClick, className: `flex-shrink-0 flex flex-col items-center justify-center w-16 h-full space-y-1 ${view === 'create' ? 'text-brand-600' : 'text-gray-500'}` },
+              React.createElement(Icon, { name: 'plus-circle', className: 'w-5 h-5' }),
+              React.createElement('span', { className: 'text-[10px] font-medium' }, 'Tulis')
+            ),
+            React.createElement('button', { onClick: onLogout, className: 'flex-shrink-0 flex flex-col items-center justify-center w-16 h-full space-y-1 text-gray-500 hover:text-red-600' },
+              React.createElement(Icon, { name: 'log-out', className: 'w-5 h-5' }),
+              React.createElement('span', { className: 'text-[10px] font-medium' }, 'Keluar')
+            )
+          )
+        );
+      }
+
+      function App() {
+        const [auth, setAuth] = useState(null);
+        useEffect(() => {
+          const saved = sessionStorage.getItem('admin_auth');
+          if (saved) setAuth(JSON.parse(saved));
+        }, []);
+
+        const handleLogin = (c) => { 
+          const cleanAuth = { username: c.username.trim(), password: c.password.trim() };
+          setAuth(cleanAuth); 
+          sessionStorage.setItem('admin_auth', JSON.stringify(cleanAuth)); 
+        };
+        const handleLogout = () => { setAuth(null); sessionStorage.removeItem('admin_auth'); };
+
+        return auth ? React.createElement(Dashboard, { auth, onLogout: handleLogout }) : React.createElement(Login, { onLogin: handleLogin });
+      }
+
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(React.createElement(App));
+    </script>
+  </body>
+</html>
