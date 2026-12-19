@@ -9,7 +9,8 @@ const API_BASE =
 
 function normalize(src) {
   if (!src) return '';
-  return /^http:\/\//i.test(src) ? 'https://' + src.slice(7) : src;
+  const s = String(src).trim();
+  return /^http:\/\//i.test(s) ? 'https://' + s.slice(7) : s;
 }
 
 function isInternal(src) {
@@ -19,51 +20,80 @@ function isInternal(src) {
   );
 }
 
-function buildDuckDuckGoProxy(src) {
-  return 'https://external-content.duckduckgo.com/iu/?u=' + encodeURIComponent(src);
-}
+function buildCandidates(rawSrc) {
+  const src = normalize(rawSrc);
+  if (!src) return [FALLBACK_IMG];
 
-function buildConsumetProxy(src) {
-  return 'https://api.consumet.org/manga/mangapill/proxy?url=' + encodeURIComponent(src);
-}
+  const list = [src];
 
-function buildWorkerProxy(src) {
-  return API_BASE + '/api/img-proxy?url=' + encodeURIComponent(src);
-}
-
-function buildCandidates(src) {
-  const norm = normalize(src);
-  if (!norm) return [FALLBACK_IMG];
-  const arr = [norm];
-
-  if (!isInternal(norm)) {
-    arr.push(buildDuckDuckGoProxy(norm));
-    arr.push(buildConsumetProxy(norm));
-    arr.push(buildWorkerProxy(norm));
+  if (!isInternal(src)) {
+    list.push('https://wsrv.nl/?url=' + encodeURIComponent(src));
+    list.push('https://images.weserv.nl/?url=' + encodeURIComponent(src.replace(/^https?:\/\//i, '')));
+    list.push('https://api.allorigins.win/raw?url=' + encodeURIComponent(src));
+    list.push('https://corsproxy.io/?' + encodeURIComponent(src));
+    list.push(API_BASE + '/api/img-proxy?url=' + encodeURIComponent(src));
   }
-  arr.push(FALLBACK_IMG);
-  return arr;
+
+  list.push(FALLBACK_IMG);
+  return list;
 }
 
 export default function ArticleBody({ html, className }) {
   const ref = useRef(null);
 
   useEffect(() => {
-    if (!ref.current) return;
-    const imgs = ref.current.querySelectorAll('img');
+    const root = ref.current;
+    if (!root) return;
+
+    const imgs = Array.from(root.querySelectorAll('img'));
+
     imgs.forEach((img) => {
-      const original = normalize(img.getAttribute('src') || '');
+      const original = img.getAttribute('src') || img.getAttribute('data-src') || '';
       if (!original) return;
+
       const candidates = buildCandidates(original);
-      let i = 0;
-      img.setAttribute('src', candidates[0]);
+      let idx = 0;
+
       img.setAttribute('loading', 'lazy');
       img.setAttribute('decoding', 'async');
-      img.onerror = () => {
-        i++;
-        if (i < candidates.length) img.setAttribute('src', candidates[i]);
+      img.setAttribute('src', candidates[0]);
+
+      const handleError = () => {
+        idx++;
+        if (idx < candidates.length) {
+          img.setAttribute('src', candidates[idx]);
+        }
       };
+
+      const handleLoad = () => {
+        // Gambar kosong (naturalWidth 0) → lanjut kandidat berikutnya
+        if (img.naturalWidth === 0 && idx < candidates.length - 1) {
+          idx++;
+          img.setAttribute('src', candidates[idx]);
+        }
+      };
+
+      img.addEventListener('error', handleError);
+      img.addEventListener('load', handleLoad);
+
+      // Bersihkan saat komponen update/unmount
+      img.__cleanupImgCascade = () => {
+        img.removeEventListener('error', handleError);
+        img.removeEventListener('load', handleLoad);
+      };
+
+      // Jika sudah terlanjur gagal sebelum listener terpasang
+      if (img.complete && img.naturalWidth === 0 && candidates.length > 1) {
+        idx = 1;
+        img.setAttribute('src', candidates[idx]);
+      }
     });
+
+    return () => {
+      imgs.forEach((img) => {
+        if (img.__cleanupImgCascade) img.__cleanupImgCascade();
+      });
+    };
   }, [html]);
 
   return (
