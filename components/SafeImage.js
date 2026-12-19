@@ -9,7 +9,8 @@ const API_BASE =
 
 function normalize(src) {
   if (!src) return '';
-  return /^http:\/\//i.test(src) ? 'https://' + src.slice(7) : src;
+  const s = String(src).trim();
+  return /^http:\/\//i.test(s) ? 'https://' + s.slice(7) : s;
 }
 
 function isInternal(src) {
@@ -19,48 +20,56 @@ function isInternal(src) {
   );
 }
 
-function buildDuckDuckGoProxy(src) {
-  return 'https://external-content.duckduckgo.com/iu/?u=' + encodeURIComponent(src);
-}
+function buildCandidates(rawSrc) {
+  const src = normalize(rawSrc);
+  if (!src) return [FALLBACK_IMG];
 
-function buildConsumetProxy(src) {
-  return 'https://api.consumet.org/manga/mangapill/proxy?url=' + encodeURIComponent(src);
-}
+  const list = [src];
 
-function buildWorkerProxy(src) {
-  return API_BASE + '/api/img-proxy?url=' + encodeURIComponent(src);
+  if (!isInternal(src)) {
+    // Proxy publik (urutan: paling andal dulu)
+    list.push('https://wsrv.nl/?url=' + encodeURIComponent(src));
+    list.push('https://images.weserv.nl/?url=' + encodeURIComponent(src.replace(/^https?:\/\//i, '')));
+    list.push('https://api.allorigins.win/raw?url=' + encodeURIComponent(src));
+    list.push('https://corsproxy.io/?' + encodeURIComponent(src));
+    // Worker sendiri sebagai cadangan terakhir
+    list.push(API_BASE + '/api/img-proxy?url=' + encodeURIComponent(src));
+  }
+
+  list.push(FALLBACK_IMG);
+  return list;
 }
 
 export default function SafeImage({ src, alt = '', className = '', ...props }) {
-  const normalized = normalize(src);
-
-  const candidates = useMemo(() => {
-    if (!normalized) return [FALLBACK_IMG];
-    const arr = [normalized];
-
-    if (!isInternal(normalized)) {
-      // Coba beberapa proxy publik sebagai cadangan
-      arr.push(buildDuckDuckGoProxy(normalized));
-      arr.push(buildConsumetProxy(normalized));
-      // Worker proxy sebagai cadangan terakhir
-      arr.push(buildWorkerProxy(normalized));
-    }
-    arr.push(FALLBACK_IMG);
-    return arr;
-  }, [normalized]);
-
+  const candidates = useMemo(() => buildCandidates(src), [src]);
   const [idx, setIdx] = useState(0);
 
   useEffect(() => {
     setIdx(0);
-  }, [normalized]);
+  }, [src]);
+
+  function goNext() {
+    setIdx((i) => (i < candidates.length - 1 ? i + 1 : i));
+  }
+
+  function handleLoad(e) {
+    const img = e.currentTarget;
+    // Jika gambar "berhasil" dimuat tapi kosong (0px), anggap gagal dan lanjut kandidat berikutnya
+    if (img.naturalWidth === 0 && idx < candidates.length - 1) {
+      goNext();
+    }
+  }
 
   return (
     <img
+      key={candidates[idx]}
       src={candidates[idx]}
       alt={alt}
       className={className}
-      onError={() => setIdx((i) => Math.min(i + 1, candidates.length - 1))}
+      loading="lazy"
+      decoding="async"
+      onError={goNext}
+      onLoad={handleLoad}
       {...props}
     />
   );
